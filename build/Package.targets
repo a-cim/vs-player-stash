@@ -1,0 +1,77 @@
+<Project>
+
+  <!--
+    Packaging for the Player Stash mod, imported by src/PlayerStash/PlayerStash.csproj.
+
+    `dotnet publish src/PlayerStash/PlayerStash.csproj -c Release` runs this after Publish and writes
+    dist/playerstash_<version>.zip, with the version taken from modinfo.json. The zip holds the publish
+    output (PlayerStash.dll, PlayerStash.Core.dll, modinfo.json, assets/) plus LICENSE. Game assemblies are
+    left out wherever they appear in the publish folder, and the build fails if one slips into the zip.
+  -->
+
+  <PropertyGroup>
+    <!-- Evaluated here, outside the target, so MSBuildThisFileDirectory is this file's folder (build/). -->
+    <PlayerStashRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</PlayerStashRepoRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      File names of assemblies the game already loads. They must never ship in the mod zip, in any folder.
+      These are plain names, not paths: they're matched by file name (Filename + Extension) below.
+    -->
+    <PlayerStashGameAssemblyName Include="VintagestoryAPI.dll;VintagestoryLib.dll;VSEssentials.dll;VSSurvivalMod.dll;VSCreativeMod.dll;Newtonsoft.Json.dll;0Harmony.dll;protobuf-net.dll" />
+  </ItemGroup>
+
+  <!--
+    How game assemblies are found (used twice below): a batched ItemGroup that references two item lists,
+    the files and PlayerStashGameAssemblyName, plus unqualified %(Filename)%(Extension). MSBuild then splits both
+    lists into buckets by file name, so in each bucket @(PlayerStashGameAssemblyName) is only non-empty when the
+    files in that bucket have a game assembly's name, whatever folder they're in. The %(...) part of the
+    condition is always true; it is only there to make MSBuild batch by file name.
+    Wildcards must stay literal in Include: wildcards produced by a property function are escaped and never expand.
+  -->
+
+  <Target Name="PlayerStashPackage" AfterTargets="Publish">
+    <PropertyGroup>
+      <PlayerStashStageDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'package', 'playerstash'))</PlayerStashStageDir>
+      <PlayerStashDistDir>$([MSBuild]::NormalizeDirectory('$(PlayerStashRepoRoot)', 'dist'))</PlayerStashDistDir>
+      <PlayerStashZip>$(PlayerStashDistDir)playerstash_$(ModVersion).zip</PlayerStashZip>
+      <PlayerStashPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</PlayerStashPublishDir>
+    </PropertyGroup>
+
+    <!-- Normally caught earlier by PlayerStashCheckBuildInputs; repeated here for a publish that skips the build. -->
+    <Error Condition="'$(PlayerStashModVersionValid)' != 'true'" Text="Could not read a valid version from src/PlayerStash/modinfo.json." />
+
+    <!-- Everything published, minus game assemblies at any depth. -->
+    <ItemGroup>
+      <PlayerStashPublishedFile Include="$(PlayerStashPublishDir)**/*" />
+      <PlayerStashPublishedGameAssembly Include="@(PlayerStashPublishedFile)"
+                                        Condition="'@(PlayerStashGameAssemblyName)' != '' And '%(Filename)%(Extension)' != ''" />
+      <PlayerStashFileToStage Include="@(PlayerStashPublishedFile)" Exclude="@(PlayerStashPublishedGameAssembly)" />
+      <PlayerStashExtraFile Include="$(PlayerStashRepoRoot)LICENSE" />
+    </ItemGroup>
+    <Message Importance="high" Condition="'@(PlayerStashPublishedGameAssembly)' != ''"
+             Text="Left out of the mod package (the game provides them): @(PlayerStashPublishedGameAssembly->'%(Filename)%(Extension)')" />
+
+    <RemoveDir Directories="$(PlayerStashStageDir)" />
+    <Copy SourceFiles="@(PlayerStashFileToStage)" DestinationFiles="@(PlayerStashFileToStage->'$(PlayerStashStageDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(PlayerStashExtraFile)" DestinationFolder="$(PlayerStashStageDir)" />
+
+    <!-- Checked on the staged tree, exactly what gets zipped: a game DLL that slips through fails the build. -->
+    <ItemGroup>
+      <PlayerStashStagedFile Include="$(PlayerStashStageDir)**/*" />
+      <PlayerStashStagedGameAssembly Include="@(PlayerStashStagedFile)"
+                                     Condition="'@(PlayerStashGameAssemblyName)' != '' And '%(Filename)%(Extension)' != ''" />
+    </ItemGroup>
+    <Error Condition="'@(PlayerStashStagedGameAssembly)' != ''" Text="Game assemblies must not ship in the mod package: @(PlayerStashStagedGameAssembly)" />
+    <Error Condition="!Exists('$(PlayerStashStageDir)modinfo.json')" Text="modinfo.json is missing from the mod package." />
+    <Error Condition="!Exists('$(PlayerStashStageDir)PlayerStash.dll')" Text="PlayerStash.dll is missing from the mod package." />
+    <Error Condition="!Exists('$(PlayerStashStageDir)PlayerStash.Core.dll')" Text="PlayerStash.Core.dll is missing from the mod package." />
+    <Error Condition="!Exists('$(PlayerStashStageDir)assets/playerstash/lang/en.json')" Text="assets/playerstash/lang/en.json is missing from the mod package." />
+
+    <MakeDir Directories="$(PlayerStashDistDir)" />
+    <ZipDirectory SourceDirectory="$(PlayerStashStageDir)" DestinationFile="$(PlayerStashZip)" Overwrite="true" />
+    <Message Importance="high" Text="Player Stash packaged: $(PlayerStashZip)" />
+  </Target>
+
+</Project>
