@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PlayerStash.Core/PlayerStash.Core.csproj" />
+    <Project Path="src/PlayerStash/PlayerStash.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PlayerStash.Core.Tests/PlayerStash.Core.Tests.csproj" />
+  </Folder>
+</Solution>
